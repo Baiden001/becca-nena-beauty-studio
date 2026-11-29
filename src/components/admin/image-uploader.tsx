@@ -3,46 +3,11 @@
 import { useRef, useState } from "react";
 import Image from "next/image";
 import { createClient } from "@/lib/supabase/client";
+import { shrinkImage } from "@/lib/shrink-image";
 
 const BUCKET = "product-images";
 const MAX_FILE_MB = 15;
 const ACCEPTED_TYPES = ["image/jpeg", "image/png", "image/webp"];
-/** Longest side of a product photo after shrinking: sharp on phones and big screens. */
-const MAX_SIDE = 1600;
-
-/**
- * Shrinks a photo in the browser before upload (longest side 1600px, WebP,
- * transparency kept), so the shop loads quickly without an image service.
- * Falls back to the original file if the browser can't do it.
- */
-async function shrinkImage(file: File): Promise<{ blob: Blob; ext: string }> {
-  try {
-    const bitmap = await createImageBitmap(file);
-    const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
-    const w = Math.round(bitmap.width * scale);
-    const h = Math.round(bitmap.height * scale);
-    const canvas = document.createElement("canvas");
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) throw new Error("no canvas");
-    ctx.drawImage(bitmap, 0, 0, w, h);
-    bitmap.close?.();
-    const toBlob = (type: string, quality: number) =>
-      new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, quality));
-    const webp = await toBlob("image/webp", 0.85);
-    if (webp && webp.type === "image/webp") {
-      return webp.size < file.size || scale < 1 ? { blob: webp, ext: "webp" } : { blob: file, ext: file.name.split(".").pop() || "jpg" };
-    }
-    // Older browsers without WebP: JPEG (loses transparency, fine for product photos).
-    const jpeg = await toBlob("image/jpeg", 0.85);
-    if (jpeg && (jpeg.size < file.size || scale < 1)) return { blob: jpeg, ext: "jpg" };
-  } catch {
-    /* use the original below */
-  }
-  return { blob: file, ext: file.name.split(".").pop() || "jpg" };
-}
-
 /** Pulls the storage object path back out of a public bucket URL. */
 function pathFromPublicUrl(url: string): string | null {
   const marker = `/object/public/${BUCKET}/`;
