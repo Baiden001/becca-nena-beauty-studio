@@ -4,7 +4,7 @@ import { LayoutImage } from "@/components/layout-image";
 export const metadata: Metadata = {
   title: "About us",
   description:
-    "The story behind Becca Nena Beauty Studio: a premium skincare and body care boutique in East Legon, Accra.",
+    "Becca Nena Beauty Studio is a premium beauty destination in East Legon, Accra: quality beauty essentials, luxurious hair extensions and carefully curated products.",
   alternates: { canonical: "/about" },
 };
 
@@ -25,15 +25,12 @@ export default function AboutPage() {
         />
       </div>
       <p className="mt-8 max-w-xl text-brown/90">
-        Becca Nena Beauty Studio is a premium cosmetics studio based in Accra. We curate
-        makeup, skincare, body care, hair care, and fragrance the way we&apos;d
-        recommend it to a friend. No clutter, no guesswork, just an edit
-        worth trusting.
+        The Becca Nena Beauty Studio is a premium beauty destination dedicated to bringing women
+        quality beauty essentials, luxurious hair extensions and carefully curated products that
+        make beauty and self-care an experience.
       </p>
       <p className="mt-4 max-w-xl text-brown/90">
-        Every order is confirmed personally by our sales team over WhatsApp
-        or phone, so you always know exactly what&apos;s happening with your
-        beauty essentials.
+        We believe every woman deserves to feel beautiful, confident and effortlessly elegant.
       </p>
     </main>
   );
