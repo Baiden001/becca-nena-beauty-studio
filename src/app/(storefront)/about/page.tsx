@@ -16,9 +16,9 @@ export default function AboutPage() {
       <h1 className="mt-2 font-serif text-4xl text-brown">Becca Nena Beauty Studio</h1>
       <div className="mt-6">
         <LayoutImage
-          src="images/about-page.JPG"
-          alt="Becca Nena Beauty Studio"
-          aspectClassName="aspect-[9/16]"
+          src="images/about-store.jpg"
+          alt="Inside Becca Nena Beauty Studio in East Legon, Accra"
+          aspectClassName="aspect-[3/2]"
           bgClassName="bg-taupe/20"
           priority
           sizes="(min-width: 640px) 768px, 100vw"

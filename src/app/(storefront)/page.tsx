@@ -103,21 +103,11 @@ export default async function Home() {
       )}
 
       {/* About */}
-      <section className="mx-auto max-w-6xl px-6 py-16">
-        <div className="grid gap-10 lg:grid-cols-2 lg:items-center">
-          <LayoutImage
-            src="images/about.jpg"
-            alt="Inside Becca Nena Beauty Studio"
-            aspectClassName="aspect-[4/3]"
-            bgClassName="bg-taupe/20"
-          />
-          <div>
-            <p className="eyebrow">About Becca Nena</p>
-            <p className="mt-4 max-w-md font-serif text-2xl leading-snug text-brown">
-              A cosmetics studio in Accra, built on one idea: beauty shopping should feel an experience.
-            </p>
-          </div>
-        </div>
+      <section className="mx-auto max-w-3xl px-6 py-16 text-center">
+        <p className="eyebrow">About Becca Nena</p>
+        <p className="mx-auto mt-4 max-w-xl font-serif text-2xl leading-snug text-brown">
+          A cosmetics studio in Accra, built on one idea: beauty shopping should feel an experience.
+        </p>
       </section>
 
       {/* Ordering process — a real sequence, so numbered steps earn their
