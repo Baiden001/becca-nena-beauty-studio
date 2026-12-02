@@ -1,0 +1,5 @@
+{
+  "crons": [
+    { "path": "/api/hubtel/reconcile", "schedule": "17 18 * * *" }
+  ]
+}

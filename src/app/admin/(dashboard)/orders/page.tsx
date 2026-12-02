@@ -2,6 +2,8 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { formatCedis } from "@/lib/pricing";
 import type { OrderStatus } from "@/types/database";
+import { hubtelConfigured } from "@/lib/hubtel";
+import { CheckPendingPayments } from "@/components/admin/check-pending-payments";
 
 const STATUSES: OrderStatus[] = [
   "new",
@@ -45,7 +47,10 @@ export default async function AdminOrdersPage({
 
   return (
     <div>
-      <h1 className="font-serif text-2xl text-brown">Orders</h1>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <h1 className="font-serif text-2xl text-brown">Orders</h1>
+        {hubtelConfigured() && <CheckPendingPayments />}
+      </div>
 
       <div className="mt-4 flex flex-wrap gap-2">
         <StatusPill href="/admin/orders" active={!searchParams.status}>All</StatusPill>

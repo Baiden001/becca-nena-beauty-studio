@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { verifyReferenceSignature, channelFromHubtel } from "@/lib/hubtel";
+import { verifyReferenceSignature, channelFromHubtel, callbackFromAllowedAddress } from "@/lib/hubtel";
 import { markOrderPaid } from "@/lib/payments";
 
 export const runtime = "nodejs";
@@ -20,6 +20,11 @@ export const dynamic = "force-dynamic";
  *             SalesInvoiceId, PaymentDetails: { PaymentType, Channel, ... } } }
  */
 export async function POST(request: Request) {
+  if (!callbackFromAllowedAddress(request)) {
+    console.warn("[hubtel-callback] rejected: not from an allowed Hubtel address");
+    return NextResponse.json({ ok: false }, { status: 403 });
+  }
+
   let body: Record<string, unknown> | null = null;
   try {
     body = (await request.json()) as Record<string, unknown>;
