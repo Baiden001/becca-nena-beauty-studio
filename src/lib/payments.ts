@@ -12,7 +12,15 @@ import type { PaystackTransaction } from "@/lib/paystack";
  * even if the customer has since retried with a new reference.
  */
 export async function markOrderPaid(
-  tx: Pick<PaystackTransaction, "reference" | "amount" | "currency" | "channel">
+  tx: Pick<PaystackTransaction, "reference" | "amount" | "currency" | "channel">,
+  opts: {
+    /**
+     * Hubtel can report the amount after its own small charges. Allow up to
+     * 3% under the order total (the notification itself is already proven
+     * genuine by our signature).
+     */
+    allowFeeShortfall?: boolean;
+  } = {}
 ): Promise<{ ok: boolean; reason?: string }> {
   const supabase = createAdminClient();
 
@@ -30,7 +38,8 @@ export async function markOrderPaid(
 
   // Never trust the amount that was *sent*; confirm what was actually paid.
   const expectedPesewas = Math.round(Number(order.estimated_total) * 100);
-  if (tx.currency !== "GHS" || tx.amount < expectedPesewas) {
+  const minimum = opts.allowFeeShortfall ? Math.floor(expectedPesewas * 0.97) : expectedPesewas;
+  if (tx.currency !== "GHS" || tx.amount < minimum) {
     console.error("[payments] amount mismatch", {
       reference: tx.reference,
       expectedPesewas,

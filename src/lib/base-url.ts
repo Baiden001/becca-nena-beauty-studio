@@ -1,6 +1,6 @@
 import { headers } from "next/headers";
 
-// Where Paystack should send the customer back to after paying. The address
+// Where the payment company (Hubtel or Paystack) should send the customer back to after paying. The address
 // the customer is actually browsing on is the safest choice: it can't go
 // stale, and the cart (stored in the browser per website address) is still
 // there when they return. NEXT_PUBLIC_SITE_URL is only a fallback.

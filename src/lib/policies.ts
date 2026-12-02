@@ -13,7 +13,7 @@ export const POLICY_CONFIG = {
   /** Add the shop's email when it exists, for example "info@yourdomain.com". Left off the pages while empty. */
   email: "",
   website: "beccanenabeautystudio.com",
-  updated: "16 November 2026",
+  updated: "2 December 2026",
 
   /** Days after purchase or delivery that a return can be started. */
   returnWindowDays: 7,
@@ -87,7 +87,7 @@ export const POLICIES: Record<string, Policy> = {
       {
         heading: "Refunds",
         paragraphs: [
-          `Approved refunds are sent ${c.refundProcessing} of the return being approved. Refunds for online orders go back to the payment method you used (Mobile Money or card, through Paystack). Refunds for purchases made in store are paid the way we agree with you at the counter. Your bank or mobile money provider may need extra time to show the money.`,
+          `Approved refunds are sent ${c.refundProcessing} of the return being approved. Refunds for online orders go back to the payment method you used (Mobile Money or card, through our payment partner). Refunds for purchases made in store are paid the way we agree with you at the counter. Your bank or mobile money provider may need extra time to show the money.`,
           "Delivery fees are paid directly to the courier and are separate from your order, so we cannot refund them. If we sent you the wrong or a faulty item, contact us and we will find a fair solution.",
         ],
       },
@@ -118,7 +118,7 @@ export const POLICIES: Record<string, Policy> = {
           "Details you give us when you order: your name, phone number, WhatsApp number, email address, delivery location and any notes.",
           "Your order and purchase history with us, including in-store purchases (if you give us your name or phone number).",
           "Your email address, if you subscribe to our newsletter.",
-          "Payment confirmation. Payments are processed by Paystack. We do not see or store your full card details or Mobile Money PIN. We receive confirmation that a payment was made, its reference and the payment method.",
+          "Payment confirmation. Payments are processed by our payment partners, Hubtel and Paystack. We do not see or store your full card details or Mobile Money PIN. We receive confirmation that a payment was made, its reference and the payment method.",
           "Basic technical information that websites normally record, such as your device and browser type, and your shopping cart, which is remembered in your browser so it is still there when you come back.",
         ],
       },
@@ -138,7 +138,7 @@ export const POLICIES: Record<string, Policy> = {
           "We do not sell your information. We share it only where needed to serve you:",
         ],
         list: [
-          "Paystack, to process your payment.",
+          "Hubtel and Paystack, to process your payment.",
           "Delivery couriers, who receive your name, phone number and address so they can deliver your order.",
           "Service providers that run our website and systems for us, including our hosting provider (Vercel), our database provider (Supabase) and our email provider (Resend). They handle data only on our behalf.",
           "Authorities, if the law requires us to.",

@@ -234,7 +234,7 @@ export async function loadSalesReport(from: string, to: string): Promise<EndOfDa
     if (!m) {
       m = {
         key,
-        label: key === "online" ? "Online (Paystack)" : METHOD_LABELS[key],
+        label: key === "online" ? "Online (website)" : METHOD_LABELS[key],
         sales: 0,
         salesCount: 0,
         refunds: 0,
@@ -341,7 +341,7 @@ export async function loadSalesReport(from: string, to: string): Promise<EndOfDa
       count: m("card").salesCount + m("pos_terminal").salesCount,
     },
     { key: "bank", label: "Bank transfer", hint: "paid to the bank", total: m("bank_transfer").sales, count: m("bank_transfer").salesCount },
-    { key: "online", label: "Online", hint: "website, via Paystack", total: m("online").sales, count: m("online").salesCount },
+    { key: "online", label: "Online", hint: "website payments", total: m("online").sales, count: m("online").salesCount },
   ];
 
   // One entry per day in the period, including days with no sales.

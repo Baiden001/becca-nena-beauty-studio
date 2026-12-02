@@ -45,7 +45,7 @@ export default function CheckoutPage() {
       }
 
       // The cart is cleared on the confirmation page once payment succeeds,
-      // so someone who backs out of Paystack doesn't lose their basket.
+      // so someone who backs out of the payment page doesn't lose their basket.
       redirecting = true;
       window.location.href = result.paymentUrl;
     } catch (err) {
@@ -101,9 +101,9 @@ export default function CheckoutPage() {
           </div>
 
           <p className="rounded-md bg-rose-light/30 px-4 py-3 text-sm text-brown">
-            Next you&apos;ll pay securely with Mobile Money or card through
-            Paystack. Once your payment goes through, our team contacts you
-            to confirm delivery.
+            Next you&apos;ll pay securely with Mobile Money or card on our
+            payment partner&apos;s secure page. Once your payment goes through,
+            our team contacts you to confirm delivery.
           </p>
 
           {error && <p className="text-sm text-red-600">{error}</p>}

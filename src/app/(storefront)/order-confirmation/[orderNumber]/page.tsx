@@ -4,6 +4,8 @@ import { notFound } from "next/navigation";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { verifyTransaction } from "@/lib/paystack";
 import { markOrderPaid } from "@/lib/payments";
+import { checkStatus as checkHubtelStatus, channelFromHubtel } from "@/lib/hubtel";
+import { AutoRefresh } from "@/components/auto-refresh";
 import { waLink } from "@/lib/whatsapp";
 import { ClearCartOnPaid } from "@/components/clear-cart-on-paid";
 import { RetryPaymentButton } from "@/components/retry-payment-button";
@@ -20,8 +22,9 @@ export default async function OrderConfirmationPage({
   searchParams,
 }: {
   params: { orderNumber: string };
-  searchParams: { reference?: string; trxref?: string };
+  searchParams: { reference?: string; trxref?: string; provider?: string; cancelled?: string };
 }) {
+  const viaHubtel = searchParams.provider === "hubtel";
   const supabase = createAdminClient();
 
   const load = () =>
@@ -39,8 +42,8 @@ export default async function OrderConfirmationPage({
   }
   if (!order) notFound();
 
-  // When Paystack sends the customer back, ask Paystack directly what
-  // happened — the webhook may still be on its way, and the URL alone
+  // When the payment company sends the customer back, ask it directly what
+  // happened — its notification may still be on its way, and the URL alone
   // proves nothing.
   let attempt: "success" | "failed" | "unknown" = "unknown";
   const reference = searchParams.reference || searchParams.trxref;
@@ -51,12 +54,32 @@ export default async function OrderConfirmationPage({
     reference.startsWith(`${order.order_number}-`)
   ) {
     try {
-      const tx = await verifyTransaction(reference);
-      if (tx.status === "success") {
-        const result = await markOrderPaid(tx);
-        if (result.ok) attempt = "success";
-      } else if (["failed", "abandoned", "reversed"].includes(tx.status)) {
-        attempt = "failed";
+      if (viaHubtel) {
+        // Hubtel may refuse status checks from servers it doesn't know; then
+        // its notification confirms the payment and this page re-checks.
+        const st = await checkHubtelStatus(reference);
+        if (st && st.status.toLowerCase() === "paid") {
+          const result = await markOrderPaid(
+            {
+              reference,
+              amount: Math.round(st.amount * 100),
+              currency: "GHS",
+              channel: channelFromHubtel(st.paymentMethod),
+            },
+            { allowFeeShortfall: true }
+          );
+          if (result.ok) attempt = "success";
+        } else if (searchParams.cancelled) {
+          attempt = "failed";
+        }
+      } else {
+        const tx = await verifyTransaction(reference);
+        if (tx.status === "success") {
+          const result = await markOrderPaid(tx);
+          if (result.ok) attempt = "success";
+        } else if (["failed", "abandoned", "reversed"].includes(tx.status)) {
+          attempt = "failed";
+        }
       }
     } catch (err) {
       console.error("[order-confirmation] verify failed:", err);
@@ -66,11 +89,13 @@ export default async function OrderConfirmationPage({
   }
 
   const paid = order.payment_status === "paid";
-  const failed = !paid && attempt === "failed";
+  const failed = !paid && (attempt === "failed" || (viaHubtel && Boolean(searchParams.cancelled)));
 
   return (
     <main className="mx-auto max-w-xl px-6 py-24 text-center">
       {paid && <ClearCartOnPaid orderNumber={order.order_number} />}
+      {/* Waiting for Hubtel's confirmation: check again by itself for a minute. */}
+      {!paid && !failed && viaHubtel && <AutoRefresh />}
 
       <span
         className={`swatch-dot h-4 w-4 ${paid ? "bg-sage" : failed ? "bg-red-400" : "bg-rose-light"}`}
@@ -101,8 +126,8 @@ export default async function OrderConfirmationPage({
 
       {!paid && !failed && (
         <p className="mt-4 text-taupe">
-          We&apos;re waiting for confirmation from Paystack. This usually takes
-          a few seconds. Refresh this page in a moment. If you approved a
+          We&apos;re waiting for confirmation from {viaHubtel ? "Hubtel" : "Paystack"}. This usually takes
+          a few seconds{viaHubtel ? " and this page updates by itself" : ". Refresh this page in a moment"}. If you approved a
           Mobile Money prompt and your payment still doesn&apos;t show, message
           us on WhatsApp with your order number.
         </p>

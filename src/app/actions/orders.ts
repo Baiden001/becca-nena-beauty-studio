@@ -5,6 +5,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getBaseUrl } from "@/lib/base-url";
 import { currentPrice } from "@/lib/pricing";
 import { initializeTransaction } from "@/lib/paystack";
+import { initiateCheckout as initiateHubtelCheckout, signReference } from "@/lib/hubtel";
+import { paymentProvider } from "@/lib/payment-provider";
 
 // The browser only says WHICH products and HOW MANY. Prices always come from
 // the database, so nobody can pay less by editing the request.
@@ -26,7 +28,7 @@ export interface PlaceOrderInput {
 export interface PlaceOrderResult {
   ok: boolean;
   orderNumber?: string;
-  /** Paystack's hosted checkout page — send the customer here to pay. */
+  /** The payment company's hosted checkout page (Hubtel or Paystack): send the customer here to pay. */
   paymentUrl?: string;
   error?: string;
 }
@@ -53,7 +55,7 @@ export async function placeOrder(
     if (!email || !EMAIL_RE.test(email)) {
       return {
         ok: false,
-        error: "Please enter a valid email address — Paystack sends your receipt there.",
+        error: "Please enter a valid email address — your payment receipt is sent there.",
       };
     }
 
@@ -196,6 +198,8 @@ export async function placeOrder(
       orderNumber: order.order_number,
       email,
       total,
+      name,
+      phone,
     });
 
     return { ok: true, orderNumber: order.order_number, paymentUrl };
@@ -219,7 +223,7 @@ export async function retryPayment(orderNumber: string): Promise<PlaceOrderResul
 
     const { data: order } = await supabase
       .from("orders")
-      .select("id, order_number, estimated_total, payment_status, customers(email)")
+      .select("id, order_number, estimated_total, payment_status, customers(email, name, phone)")
       .eq("order_number", orderNumber)
       .maybeSingle();
 
@@ -228,7 +232,8 @@ export async function retryPayment(orderNumber: string): Promise<PlaceOrderResul
       return { ok: true, orderNumber: order.order_number };
     }
 
-    const email = (order.customers as unknown as { email: string | null } | null)?.email;
+    const cust = order.customers as unknown as { email: string | null; name: string | null; phone: string | null } | null;
+    const email = cust?.email;
     if (!email) {
       return {
         ok: false,
@@ -241,6 +246,8 @@ export async function retryPayment(orderNumber: string): Promise<PlaceOrderResul
       orderNumber: order.order_number,
       email,
       total: Number(order.estimated_total),
+      name: cust?.name ?? undefined,
+      phone: cust?.phone ?? undefined,
     });
 
     return { ok: true, orderNumber: order.order_number, paymentUrl };
@@ -255,9 +262,12 @@ async function startPayment(args: {
   orderNumber: string;
   email: string;
   total: number;
+  name?: string;
+  phone?: string;
 }): Promise<string> {
-  // A fresh reference per attempt (Paystack rejects reused ones). The order
-  // number is embedded so the webhook can always find the order again.
+  // A fresh reference per attempt (payment companies reject reused ones). The
+  // order number is embedded so the notification can always find the order.
+  // e.g. "BN-1047-a1b2c3d4": well under Hubtel's 32-character limit.
   const reference = `${args.orderNumber}-${randomBytes(4).toString("hex")}`;
 
   const supabase = createAdminClient();
@@ -265,6 +275,25 @@ async function startPayment(args: {
     .from("orders")
     .update({ payment_reference: reference })
     .eq("id", args.orderId);
+
+  if (paymentProvider() === "hubtel") {
+    const base = getBaseUrl();
+    const back = `${base}/order-confirmation/${args.orderNumber}?reference=${encodeURIComponent(reference)}&provider=hubtel`;
+    const { checkoutUrl } = await initiateHubtelCheckout({
+      amount: args.total,
+      description: `Becca Nena order ${args.orderNumber}`,
+      clientReference: reference,
+      // Only Hubtel's servers see this address; the signature proves a
+      // notification really is about this payment.
+      callbackUrl: `${base}/api/hubtel/callback?sig=${signReference(reference)}`,
+      returnUrl: back,
+      cancellationUrl: `${back}&cancelled=1`,
+      payeeName: args.name,
+      payeeMobileNumber: args.phone,
+      payeeEmail: args.email,
+    });
+    return checkoutUrl;
+  }
 
   const result = await initializeTransaction({
     email: args.email,
