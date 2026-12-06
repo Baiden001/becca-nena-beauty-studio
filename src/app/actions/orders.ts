@@ -7,6 +7,7 @@ import { currentPrice } from "@/lib/pricing";
 import { initializeTransaction } from "@/lib/paystack";
 import { initiateCheckout as initiateHubtelCheckout, signReference } from "@/lib/hubtel";
 import { paymentProvider } from "@/lib/payment-provider";
+import { initiatePayment as initiateFlutterwave } from "@/lib/flutterwave";
 
 // The browser only says WHICH products and HOW MANY. Prices always come from
 // the database, so nobody can pay less by editing the request.
@@ -275,6 +276,22 @@ async function startPayment(args: {
     .from("orders")
     .update({ payment_reference: reference })
     .eq("id", args.orderId);
+
+  if (paymentProvider() === "flutterwave") {
+    const base = getBaseUrl();
+    // Flutterwave adds ?status=...&tx_ref=...&transaction_id=... when it sends
+    // the customer back; the page then asks Flutterwave what really happened.
+    return initiateFlutterwave({
+      txRef: reference,
+      amount: args.total,
+      redirectUrl: `${base}/order-confirmation/${args.orderNumber}?provider=flutterwave`,
+      email: args.email,
+      name: args.name,
+      phone: args.phone,
+      orderNumber: args.orderNumber,
+      logoUrl: `${base}/images/logo.png`,
+    });
+  }
 
   if (paymentProvider() === "hubtel") {
     const base = getBaseUrl();

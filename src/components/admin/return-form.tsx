@@ -137,7 +137,7 @@ export function ReturnForm({
         </p>
         {sale.channel === "online" && (
           <p className="mx-auto mt-4 max-w-md rounded-lg bg-rose-light/30 px-4 py-3 text-sm text-brown">
-            This was an online payment. Remember to refund the customer in your payment dashboard (Hubtel or Paystack)
+            This was an online payment. Remember to refund the customer in your payment company's dashboard
             too. This screen records the return and restocks, but does not move money.
           </p>
         )}
@@ -344,7 +344,7 @@ export function ReturnForm({
           {sale.channel === "online" && (
             <p className="rounded-lg bg-rose-light/30 px-4 py-3 text-sm text-brown">
               This was an online payment. After recording the return, refund the customer in your
-              payment dashboard (Hubtel or Paystack) too. This screen records the return and restocks, but does not move
+              payment company's dashboard too. This screen records the return and restocks, but does not move
               money.
             </p>
           )}

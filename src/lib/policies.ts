@@ -118,7 +118,7 @@ export const POLICIES: Record<string, Policy> = {
           "Details you give us when you order: your name, phone number, WhatsApp number, email address, delivery location and any notes.",
           "Your order and purchase history with us, including in-store purchases (if you give us your name or phone number).",
           "Your email address, if you subscribe to our newsletter.",
-          "Payment confirmation. Payments are processed by our payment partners, Hubtel and Paystack. We do not see or store your full card details or Mobile Money PIN. We receive confirmation that a payment was made, its reference and the payment method.",
+          "Payment confirmation. Payments are processed by our payment partner (Paystack, Flutterwave or Hubtel). We do not see or store your full card details or Mobile Money PIN. We receive confirmation that a payment was made, its reference and the payment method.",
           "Basic technical information that websites normally record, such as your device and browser type, and your shopping cart, which is remembered in your browser so it is still there when you come back.",
         ],
       },
@@ -138,7 +138,7 @@ export const POLICIES: Record<string, Policy> = {
           "We do not sell your information. We share it only where needed to serve you:",
         ],
         list: [
-          "Hubtel and Paystack, to process your payment.",
+          "Our payment partner (Paystack, Flutterwave or Hubtel), to process your payment.",
           "Delivery couriers, who receive your name, phone number and address so they can deliver your order.",
           "Service providers that run our website and systems for us, including our hosting provider (Vercel), our database provider (Supabase) and our email provider (Resend). They handle data only on our behalf.",
           "Authorities, if the law requires us to.",

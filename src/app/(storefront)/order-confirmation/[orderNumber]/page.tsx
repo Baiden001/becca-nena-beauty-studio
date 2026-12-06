@@ -5,6 +5,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { verifyTransaction } from "@/lib/paystack";
 import { markOrderPaid } from "@/lib/payments";
 import { checkStatus as checkHubtelStatus, channelFromHubtel } from "@/lib/hubtel";
+import { channelFromFlutterwave, verifyByReference as verifyFlutterwave } from "@/lib/flutterwave";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { waLink } from "@/lib/whatsapp";
 import { ClearCartOnPaid } from "@/components/clear-cart-on-paid";
@@ -22,9 +23,21 @@ export default async function OrderConfirmationPage({
   searchParams,
 }: {
   params: { orderNumber: string };
-  searchParams: { reference?: string; trxref?: string; provider?: string; cancelled?: string };
+  searchParams: {
+    reference?: string;
+    trxref?: string;
+    provider?: string;
+    cancelled?: string;
+    // added by Flutterwave when it sends the customer back
+    tx_ref?: string;
+    status?: string;
+  };
 }) {
   const viaHubtel = searchParams.provider === "hubtel";
+  const viaFlutterwave = searchParams.provider === "flutterwave";
+  const viaAutoConfirm = viaHubtel || viaFlutterwave;
+  const providerName = viaHubtel ? "Hubtel" : viaFlutterwave ? "Flutterwave" : "Paystack";
+  const flutterwaveCancelled = viaFlutterwave && searchParams.status === "cancelled";
   const supabase = createAdminClient();
 
   const load = () =>
@@ -46,7 +59,7 @@ export default async function OrderConfirmationPage({
   // happened — its notification may still be on its way, and the URL alone
   // proves nothing.
   let attempt: "success" | "failed" | "unknown" = "unknown";
-  const reference = searchParams.reference || searchParams.trxref;
+  const reference = searchParams.reference || searchParams.trxref || searchParams.tx_ref;
 
   if (
     order.payment_status !== "paid" &&
@@ -54,7 +67,21 @@ export default async function OrderConfirmationPage({
     reference.startsWith(`${order.order_number}-`)
   ) {
     try {
-      if (viaHubtel) {
+      if (viaFlutterwave) {
+        // Never trust ?status= in the address: ask Flutterwave.
+        const tx = await verifyFlutterwave(reference);
+        if (tx && tx.status === "successful" && tx.txRef === reference) {
+          const result = await markOrderPaid({
+            reference,
+            amount: Math.round(tx.amount * 100),
+            currency: tx.currency,
+            channel: channelFromFlutterwave(tx.paymentType),
+          });
+          if (result.ok) attempt = "success";
+        } else if (tx && tx.status === "failed") {
+          attempt = "failed";
+        }
+      } else if (viaHubtel) {
         // Hubtel may refuse status checks from servers it doesn't know; then
         // its notification confirms the payment and this page re-checks.
         const st = await checkHubtelStatus(reference);
@@ -89,13 +116,14 @@ export default async function OrderConfirmationPage({
   }
 
   const paid = order.payment_status === "paid";
-  const failed = !paid && (attempt === "failed" || (viaHubtel && Boolean(searchParams.cancelled)));
+  const failed =
+    !paid && (attempt === "failed" || (viaHubtel && Boolean(searchParams.cancelled)) || flutterwaveCancelled);
 
   return (
     <main className="mx-auto max-w-xl px-6 py-24 text-center">
       {paid && <ClearCartOnPaid orderNumber={order.order_number} />}
-      {/* Waiting for Hubtel's confirmation: check again by itself for a minute. */}
-      {!paid && !failed && viaHubtel && <AutoRefresh />}
+      {/* Waiting for Hubtel's / Flutterwave's confirmation: check again by itself for a minute. */}
+      {!paid && !failed && viaAutoConfirm && <AutoRefresh />}
 
       <span
         className={`swatch-dot h-4 w-4 ${paid ? "bg-sage" : failed ? "bg-red-400" : "bg-rose-light"}`}
@@ -126,8 +154,8 @@ export default async function OrderConfirmationPage({
 
       {!paid && !failed && (
         <p className="mt-4 text-taupe">
-          We&apos;re waiting for confirmation from {viaHubtel ? "Hubtel" : "Paystack"}. This usually takes
-          a few seconds{viaHubtel ? " and this page updates by itself" : ". Refresh this page in a moment"}. If you approved a
+          We&apos;re waiting for confirmation from {providerName}. This usually takes
+          a few seconds{viaAutoConfirm ? " and this page updates by itself" : ". Refresh this page in a moment"}. If you approved a
           Mobile Money prompt and your payment still doesn&apos;t show, message
           us on WhatsApp with your order number.
         </p>
