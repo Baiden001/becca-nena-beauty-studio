@@ -103,6 +103,12 @@ export async function placeOrder(
           error: `${product?.name ?? "An item in your cart"} is no longer available. Please remove it and try again.`,
         };
       }
+      if (quantity > product.stock_quantity) {
+        return {
+          ok: false,
+          error: `Only ${product.stock_quantity} of ${product.name} left. Please lower the quantity in your cart.`,
+        };
+      }
       pricedLines.push({
         productId,
         productName: product.name,
@@ -153,6 +159,43 @@ export async function placeOrder(
 
     const subtotal = pricedLines.reduce((s, l) => s + l.regularPrice * l.quantity, 0);
     const total = pricedLines.reduce((s, l) => s + l.finalPrice * l.quantity, 0);
+
+    // A second tap on Pay (slow phone, bad network) or a quick retry: if this
+    // customer already has an unpaid order for exactly this cart from the last
+    // 10 minutes, send them to pay for that one instead of creating another.
+    const cartKey = (items: { product_id: string | null; quantity: number }[]) =>
+      items.map((i) => `${i.product_id}:${i.quantity}`).sort().join("|");
+    const wantedKey = cartKey(pricedLines.map((l) => ({ product_id: l.productId, quantity: l.quantity })));
+    const { data: recentRaw } = await supabase
+      .from("orders")
+      .select("id, order_number, estimated_total, order_items(product_id, quantity)")
+      .eq("customer_id", customerId)
+      .eq("channel", "online")
+      .eq("payment_status", "pending")
+      .eq("status", "new")
+      .gte("created_at", new Date(Date.now() - 10 * 60_000).toISOString())
+      .order("created_at", { ascending: false })
+      .limit(5);
+    const recent = (recentRaw ?? []) as unknown as {
+      id: string;
+      order_number: string;
+      estimated_total: number;
+      order_items: { product_id: string | null; quantity: number }[];
+    }[];
+    const sameOrder = recent.find(
+      (o) => Math.abs(Number(o.estimated_total) - total) < 0.005 && cartKey(o.order_items ?? []) === wantedKey
+    );
+    if (sameOrder) {
+      const paymentUrl = await startPayment({
+        orderId: sameOrder.id,
+        orderNumber: sameOrder.order_number,
+        email,
+        total: Number(sameOrder.estimated_total),
+        name,
+        phone,
+      });
+      return { ok: true, orderNumber: sameOrder.order_number, paymentUrl };
+    }
 
     const { data: order, error: orderError } = await supabase
       .from("orders")

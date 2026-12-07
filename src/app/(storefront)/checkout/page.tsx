@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { useCart } from "@/lib/cart-context";
 import { useCartRefresh } from "@/lib/use-cart-refresh";
@@ -12,10 +12,15 @@ export default function CheckoutPage() {
   // Make sure the summary shows today's prices before the customer pays.
   useCartRefresh();
   const [submitting, setSubmitting] = useState(false);
+  // Locks instantly on the first tap: a second tap on a slow phone can land
+  // before the button has re-drawn as disabled.
+  const busyRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (busyRef.current) return;
+    busyRef.current = true;
     setError(null);
     setSubmitting(true);
 
@@ -52,7 +57,10 @@ export default function CheckoutPage() {
       console.error("PLACE ORDER ERROR:", err);
       setError("We could not start your payment. Please try again.");
     } finally {
-      if (!redirecting) setSubmitting(false);
+      if (!redirecting) {
+        setSubmitting(false);
+        busyRef.current = false;
+      }
     }
   }
 

@@ -116,14 +116,17 @@ export default async function OrderConfirmationPage({
   }
 
   const paid = order.payment_status === "paid";
+  // Back from a payment page (any company): keep checking by itself for a
+  // minute while the payment is confirmed, so nobody has to refresh.
+  const keepChecking = viaAutoConfirm || Boolean(reference);
   const failed =
     !paid && (attempt === "failed" || (viaHubtel && Boolean(searchParams.cancelled)) || flutterwaveCancelled);
 
   return (
     <main className="mx-auto max-w-xl px-6 py-24 text-center">
       {paid && <ClearCartOnPaid orderNumber={order.order_number} />}
-      {/* Waiting for Hubtel's / Flutterwave's confirmation: check again by itself for a minute. */}
-      {!paid && !failed && viaAutoConfirm && <AutoRefresh />}
+      {/* Waiting for the payment company's confirmation: check again by itself for a minute. */}
+      {!paid && !failed && keepChecking && <AutoRefresh />}
 
       <span
         className={`swatch-dot h-4 w-4 ${paid ? "bg-sage" : failed ? "bg-red-400" : "bg-rose-light"}`}
@@ -155,7 +158,7 @@ export default async function OrderConfirmationPage({
       {!paid && !failed && (
         <p className="mt-4 text-taupe">
           We&apos;re waiting for confirmation from {providerName}. This usually takes
-          a few seconds{viaAutoConfirm ? " and this page updates by itself" : ". Refresh this page in a moment"}. If you approved a
+          a few seconds{keepChecking ? " and this page updates by itself" : ". Refresh this page in a moment"}. If you approved a
           Mobile Money prompt and your payment still doesn&apos;t show, message
           us on WhatsApp with your order number.
         </p>

@@ -29,7 +29,7 @@ export async function markOrderPaid(
 
   const { data: order } = await supabase
     .from("orders")
-    .select("id, estimated_total, payment_status")
+    .select("id, order_number, estimated_total, payment_status")
     .eq("order_number", match[1])
     .maybeSingle();
 
@@ -67,8 +67,33 @@ export async function markOrderPaid(
     return { ok: false, reason: "update_failed" };
   }
 
-  // `updated` is null if another request got there first — don't double-notify.
+  // `updated` is null if another request got there first — don't double-notify
+  // or take the stock twice.
   if (updated) {
+    // Take the items off the shelves now that the order is paid (unpaid and
+    // abandoned orders never touch stock). Each line also shows in the
+    // product's stock history, like till sales.
+    try {
+      const { data: items } = await supabase
+        .from("order_items")
+        .select("product_id, quantity")
+        .eq("order_id", order.id);
+      const rows = (items ?? [])
+        .filter((i) => i.product_id)
+        .map((i) => ({
+          product_id: i.product_id as string,
+          quantity_change: -i.quantity,
+          reason: `Online order #${order.order_number}`,
+          order_id: order.id,
+        }));
+      if (rows.length) {
+        const { error: stockError } = await supabase.from("inventory_transactions").insert(rows);
+        if (stockError) console.error("[payments] stock update failed:", stockError, order.order_number);
+      }
+    } catch (e) {
+      console.error("[payments] stock update failed:", e, order.order_number);
+    }
+
     await notifyStaffOfPaidOrder(order.id).catch((e) =>
       console.error("[payments] staff notification failed:", e)
     );
