@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { formatCedis } from "@/lib/pricing";
-import { waLink } from "@/lib/whatsapp";
+import { customerWaLink } from "@/lib/whatsapp";
 import { OrderStatusControl } from "@/components/admin/order-status-control";
 import { PrintReceiptButton } from "@/components/admin/print-receipt-button";
 import type { OrderStatus } from "@/types/database";
@@ -106,6 +106,8 @@ export default async function AdminOrderDetailPage({ params }: { params: { id: s
   } | null;
 
   const whatsappMessage = `Hello ${customer?.name ?? ""}, this is Becca Nena Beauty Studio regarding your order #${order.order_number}. We are contacting you to confirm your order, payment and delivery details.`;
+  // Opens a chat with the customer's own number (their WhatsApp, else their phone).
+  const customerChat = customerWaLink(customer?.whatsapp || customer?.phone, whatsappMessage);
 
   return (
     <div className="max-w-3xl">
@@ -189,15 +191,16 @@ export default async function AdminOrderDetailPage({ params }: { params: { id: s
         <div className="rounded-md border border-rose/20 bg-white p-5">
           <p className="text-sm font-medium text-brown">Customer</p>
           <p className="mt-2 text-sm text-brown">{customer?.name}</p>
-          <p className="text-sm text-taupe">{customer?.phone}</p>
+          {customer?.phone && <p className="text-sm text-taupe">Phone: {customer.phone}</p>}
+          {customer?.whatsapp && <p className="text-sm text-taupe">WhatsApp: {customer.whatsapp}</p>}
           {customer?.email && <p className="text-sm text-taupe">{customer.email}</p>}
           <p className="mt-2 text-sm text-brown">{order.delivery_location}</p>
           {order.notes && <p className="mt-2 text-sm text-taupe">Notes: {order.notes}</p>}
 
           <div className="mt-4 flex flex-wrap gap-3">
-            {(!isWalkIn || customer?.phone) && (
+            {customerChat && (
             <a
-              href={waLink(whatsappMessage)}
+              href={customerChat}
               target="_blank"
               rel="noopener noreferrer"
               className="rounded-full bg-rose px-4 py-2 text-xs font-medium text-cream hover:bg-brown"

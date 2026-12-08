@@ -1,6 +1,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getBaseUrl } from "@/lib/base-url";
 import type { PaystackTransaction } from "@/lib/paystack";
+import { whatsappDigits } from "@/lib/whatsapp";
 
 /**
  * Marks an order as paid after Paystack confirms a successful charge.
@@ -97,19 +98,12 @@ export async function markOrderPaid(
     await notifyStaffOfPaidOrder(order.id).catch((e) =>
       console.error("[payments] staff notification failed:", e)
     );
+    await sendCustomerReceipt(order.id).catch((e) =>
+      console.error("[payments] customer receipt failed:", e, order.order_number)
+    );
   }
 
   return { ok: true };
-}
-
-// Ghana numbers are usually saved as 024xxxxxxx. WhatsApp links need 233xxxxxxxxx.
-function whatsappDigits(raw: string | null): string | null {
-  if (!raw) return null;
-  const digits = raw.replace(/\D/g, "");
-  if (digits.length < 9) return null;
-  if (digits.startsWith("233")) return digits;
-  if (digits.startsWith("0")) return `233${digits.slice(1)}`;
-  return digits;
 }
 
 const escapeHtml = (v: string) =>
@@ -292,6 +286,128 @@ async function notifyStaffOfPaidOrder(orderId: string): Promise<void> {
     }),
   });
 
+  if (!response.ok) {
+    const body = await response.text().catch(() => "");
+    throw new Error(`Resend responded ${response.status}: ${body}`);
+  }
+}
+
+/**
+ * Emails the customer a receipt for their paid online order: what they
+ * bought, quantities, prices and the total. Sent once, when the order is
+ * first marked paid. Skipped quietly if the customer gave no email.
+ */
+async function sendCustomerReceipt(orderId: string): Promise<void> {
+  const apiKey = process.env.RESEND_API_KEY;
+  if (!apiKey) throw new Error("RESEND_API_KEY is missing");
+
+  const supabase = createAdminClient();
+  const { data: order } = await supabase
+    .from("orders")
+    .select(
+      "order_number, subtotal, discount_total, estimated_total, delivery_location, payment_channel, paid_at, customers(name, email)"
+    )
+    .eq("id", orderId)
+    .single();
+  if (!order) throw new Error("Order not found for receipt");
+
+  const customer = order.customers as unknown as { name: string | null; email: string | null } | null;
+  const email = customer?.email?.trim();
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return;
+
+  const { data: items } = await supabase
+    .from("order_items")
+    .select("product_name, quantity, final_price, subtotal")
+    .eq("order_id", orderId);
+
+  const method =
+    order.payment_channel === "mobile_money" ? "Mobile Money" : order.payment_channel === "card" ? "Card" : "Online payment";
+  const total = cedis(order.estimated_total);
+  const discount = Number(order.discount_total ?? 0);
+  const firstName = (customer?.name ?? "").trim().split(/\s+/)[0] ?? "";
+  const paidOn = new Date(order.paid_at ?? Date.now()).toLocaleString("en-GH", {
+    timeZone: "Africa/Accra",
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+  const shopWa = whatsappDigits(process.env.NEXT_PUBLIC_WHATSAPP_NUMBER ?? null);
+
+  let siteUrl = "";
+  try {
+    siteUrl = getBaseUrl();
+  } catch {
+    siteUrl = (process.env.NEXT_PUBLIC_SITE_URL ?? "").replace(/\/$/, "");
+  }
+
+  const lines = (items ?? []).map((i) => ({
+    name: i.product_name as string,
+    qty: Number(i.quantity),
+    price: Number(i.final_price ?? 0),
+    lineTotal: Number(i.subtotal ?? 0),
+  }));
+
+  const text = [
+    `Hello${firstName ? ` ${firstName}` : ""},`,
+    "",
+    "Thank you for shopping with Becca Nena Beauty Studio. We have received your payment.",
+    "Our team will contact you shortly via WhatsApp or phone to confirm delivery.",
+    "",
+    `Order #${order.order_number}`,
+    `Paid: ${paidOn} (${method})`,
+    "",
+    "What you bought:",
+    ...lines.map((l) => `${l.qty} x ${l.name} @ ${cedis(l.price)} = ${cedis(l.lineTotal)}`),
+    "",
+    ...(discount > 0 ? [`Subtotal: ${cedis(order.subtotal)}`, `Discount: -${cedis(discount)}`] : []),
+    `Total paid: ${total}`,
+    "",
+    `Delivery to: ${order.delivery_location ?? ""}`,
+    "Delivery is paid to the courier separately.",
+    "",
+    shopWa ? `Questions? WhatsApp us: https://wa.me/${shopWa}` : "",
+    siteUrl ? siteUrl : "",
+  ]
+    .filter((line, idx, arr) => line !== "" || arr[idx - 1] !== "")
+    .join("\n");
+
+  const row = (label: string, value: string, bold = false) =>
+    `<tr><td style="padding:4px 0;color:#8a7a72">${label}</td><td style="padding:4px 0;text-align:right;${bold ? "font-weight:bold;font-size:16px" : ""}">${value}</td></tr>`;
+
+  const html = `<div style="font-family:Arial,Helvetica,sans-serif;max-width:520px;margin:auto;color:#2b2320">
+  <p style="font-size:12px;letter-spacing:.12em;color:#8a7a72;margin:0">BECCA NENA BEAUTY STUDIO</p>
+  <h2 style="margin:6px 0 4px">Thank you for your order${firstName ? `, ${escapeHtml(firstName)}` : ""}</h2>
+  <p style="margin:0 0 6px;font-size:14px">We have received your payment. Our team will contact you shortly via WhatsApp or phone to confirm delivery.</p>
+  <p style="margin:0 0 18px;font-size:13px;color:#8a7a72">Order #${escapeHtml(order.order_number)} &middot; ${escapeHtml(paidOn)} &middot; ${escapeHtml(method)}</p>
+  <table style="width:100%;border-collapse:collapse;font-size:14px">
+    ${lines
+      .map(
+        (l) => `<tr style="border-bottom:1px solid #f0e6e2">
+      <td style="padding:8px 0">${escapeHtml(l.name)}<br><span style="color:#8a7a72;font-size:12px">Qty ${l.qty} &times; ${escapeHtml(cedis(l.price))}</span></td>
+      <td style="padding:8px 0;text-align:right;white-space:nowrap">${escapeHtml(cedis(l.lineTotal))}</td></tr>`
+      )
+      .join("")}
+  </table>
+  <table style="width:100%;border-collapse:collapse;font-size:14px;margin-top:8px">
+    ${discount > 0 ? row("Subtotal", escapeHtml(cedis(order.subtotal))) + row("Discount", `-${escapeHtml(cedis(discount))}`) : ""}
+    ${row("Total paid", escapeHtml(total), true)}
+  </table>
+  <p style="margin:18px 0 2px;font-size:14px"><span style="color:#8a7a72">Delivery to:</span> ${escapeHtml(order.delivery_location ?? "")}</p>
+  <p style="margin:0;font-size:12px;color:#8a7a72">Delivery is paid to the courier separately.</p>
+  ${shopWa ? `<p style="margin:22px 0 0"><a href="https://wa.me/${shopWa}" style="background:#b08d86;color:#fff;padding:10px 18px;border-radius:999px;text-decoration:none;font-size:14px">Questions? WhatsApp us</a></p>` : ""}
+  ${siteUrl ? `<p style="margin:18px 0 0;font-size:12px;color:#8a7a72"><a href="${escapeHtml(siteUrl)}" style="color:#8a7a72">${escapeHtml(siteUrl.replace(/^https?:\/\//, ""))}</a></p>` : ""}
+</div>`;
+
+  const response = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      from: process.env.RESEND_FROM_EMAIL || "Becca Nena <onboarding@resend.dev>",
+      to: [email],
+      subject: `Your Becca Nena receipt: order #${order.order_number}`,
+      text,
+      html,
+    }),
+  });
   if (!response.ok) {
     const body = await response.text().catch(() => "");
     throw new Error(`Resend responded ${response.status}: ${body}`);
