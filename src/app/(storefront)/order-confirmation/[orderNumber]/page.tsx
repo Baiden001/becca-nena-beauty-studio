@@ -8,6 +8,7 @@ import { checkStatus as checkHubtelStatus, channelFromHubtel } from "@/lib/hubte
 import { channelFromFlutterwave, verifyByReference as verifyFlutterwave } from "@/lib/flutterwave";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { waLink } from "@/lib/whatsapp";
+import { formatCedis } from "@/lib/pricing";
 import { ClearCartOnPaid } from "@/components/clear-cart-on-paid";
 import { RetryPaymentButton } from "@/components/retry-payment-button";
 
@@ -43,7 +44,7 @@ export default async function OrderConfirmationPage({
   const load = () =>
     supabase
       .from("orders")
-      .select("order_number, payment_status")
+      .select("id, order_number, payment_status, payment_reference, subtotal, discount_total, estimated_total")
       .eq("order_number", params.orderNumber)
       .maybeSingle();
 
@@ -116,6 +117,17 @@ export default async function OrderConfirmationPage({
   }
 
   const paid = order.payment_status === "paid";
+
+  // What they bought. Order numbers are easy to guess and this page is
+  // public, so the items only show to the person who paid: the payment
+  // company sends them back with the order's secret payment reference.
+  const isBuyer = Boolean(reference && order.payment_reference && reference === order.payment_reference);
+  const { data: items } = isBuyer
+    ? await supabase
+        .from("order_items")
+        .select("id, product_name, quantity, final_price, subtotal")
+        .eq("order_id", order.id)
+    : { data: null };
   // Back from a payment page (any company): keep checking by itself for a
   // minute while the payment is confirmed, so nobody has to refresh.
   const keepChecking = viaAutoConfirm || Boolean(reference);
@@ -141,8 +153,8 @@ export default async function OrderConfirmationPage({
 
       {paid && (
         <p className="mt-4 text-taupe">
-          Thank you for shopping with Becca Nena Beauty Studio. Your payment
-          went through. Our team will contact you shortly via WhatsApp or phone
+          Thank you for shopping with Becca Nena Beauty Studio. We have received
+          your payment. Our team will contact you shortly via WhatsApp or phone
           to confirm delivery.
         </p>
       )}
@@ -162,6 +174,48 @@ export default async function OrderConfirmationPage({
           Mobile Money prompt and your payment still doesn&apos;t show, message
           us on WhatsApp with your order number.
         </p>
+      )}
+
+      {items && items.length > 0 && (
+        <section className="mt-8 rounded-xl border border-rose/20 bg-white text-left" aria-label="Your order">
+          <p className="border-b border-rose/10 px-5 py-3 text-xs font-medium uppercase tracking-[0.14em] text-taupe">
+            {paid ? "What you bought" : "Your order"}
+          </p>
+          <ul className="divide-y divide-rose/10">
+            {items.map((i) => (
+              <li key={i.id} className="flex items-start justify-between gap-4 px-5 py-3 text-sm">
+                <div className="min-w-0">
+                  <p className="text-brown">{i.product_name}</p>
+                  <p className="mt-0.5 text-xs text-taupe">
+                    Qty {i.quantity} × {formatCedis(Number(i.final_price))}
+                  </p>
+                </div>
+                <span className="whitespace-nowrap font-medium tabular-nums text-brown">
+                  {formatCedis(Number(i.subtotal))}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <div className="space-y-1 border-t border-rose/15 px-5 py-3 text-sm">
+            {Number(order.discount_total) > 0 && (
+              <>
+                <div className="flex justify-between text-taupe">
+                  <span>Subtotal</span>
+                  <span className="tabular-nums">{formatCedis(Number(order.subtotal))}</span>
+                </div>
+                <div className="flex justify-between text-rose">
+                  <span>Discount</span>
+                  <span className="tabular-nums">−{formatCedis(Number(order.discount_total))}</span>
+                </div>
+              </>
+            )}
+            <div className="flex justify-between text-base font-semibold text-brown">
+              <span>{paid ? "Total paid" : "Total"}</span>
+              <span className="tabular-nums">{formatCedis(Number(order.estimated_total))}</span>
+            </div>
+            <p className="pt-1 text-xs text-taupe">Delivery is paid to the courier separately.</p>
+          </div>
+        </section>
       )}
 
       <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
