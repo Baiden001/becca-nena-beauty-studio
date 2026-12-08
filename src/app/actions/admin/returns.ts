@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCurrentStaff } from "@/lib/supabase/require-staff";
 import type { PaymentMethod } from "@/types/database";
+import { notifyStaffOfReturn } from "@/lib/payments";
 
 const PAYMENT_METHODS: PaymentMethod[] = [
   "cash",
@@ -177,6 +178,11 @@ export async function recordReturn(input: RecordReturnInput): Promise<RecordRetu
       if (friendly.some((f) => message.includes(f))) return { ok: false, error: message };
       return { ok: false, error: "Could not record the return. Nothing was saved. Please try again." };
     }
+
+    // The return is already saved; a failed email must never make staff record it twice.
+    await notifyStaffOfReturn(data[0].out_return_id).catch((e) =>
+      console.error("[return] staff email notification failed:", e)
+    );
 
     revalidatePath("/admin/returns");
     revalidatePath("/admin/orders");

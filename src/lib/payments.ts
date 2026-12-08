@@ -413,3 +413,125 @@ async function sendCustomerReceipt(orderId: string): Promise<void> {
     throw new Error(`Resend responded ${response.status}: ${body}`);
   }
 }
+
+const REFUND_METHOD_LABELS: Record<string, string> = {
+  cash: "Cash",
+  mobile_money: "Mobile Money",
+  card: "Card",
+  pos_terminal: "POS terminal",
+  bank_transfer: "Bank transfer",
+};
+
+/**
+ * Emails everyone on ORDER_NOTIFICATION_EMAIL when a return is recorded in
+ * the dashboard: the sale, the items and quantities, the refund and how it
+ * was paid, the reason, whether items went back on the shelf, and who did it.
+ */
+export async function notifyStaffOfReturn(returnId: string): Promise<void> {
+  const apiKey = process.env.RESEND_API_KEY;
+  const recipients = (process.env.ORDER_NOTIFICATION_EMAIL ?? "")
+    .split(/[,;\s]+/)
+    .map((e) => e.trim())
+    .filter(Boolean);
+  if (!apiKey || recipients.length === 0) throw new Error("RESEND_API_KEY or ORDER_NOTIFICATION_EMAIL is missing");
+
+  const supabase = createAdminClient();
+  const { data: ret } = await supabase
+    .from("returns")
+    .select(
+      "id, return_number, order_id, refund_method, reason, notes, refund_total, created_at, users(name), orders(order_number, channel, estimated_total, created_at, customers(name, phone))"
+    )
+    .eq("id", returnId)
+    .single();
+  if (!ret) throw new Error("Return not found for notification");
+
+  const { data: items } = await supabase
+    .from("return_items")
+    .select("product_name, quantity, unit_price, refund_amount, restocked")
+    .eq("return_id", returnId);
+
+  const staffName = (ret.users as unknown as { name: string } | null)?.name ?? "Unknown";
+  const order = ret.orders as unknown as {
+    order_number: string;
+    channel: string;
+    estimated_total: number;
+    created_at: string;
+    customers: { name: string | null; phone: string | null } | null;
+  } | null;
+
+  const when = (iso: string) =>
+    new Date(iso).toLocaleString("en-GH", { timeZone: "Africa/Accra", dateStyle: "medium", timeStyle: "short" });
+  const refund = cedis(ret.refund_total);
+  const method = REFUND_METHOD_LABELS[ret.refund_method] ?? ret.refund_method;
+  const saleType = order?.channel === "online" ? "Online order" : "Walk-in sale";
+  const customerName = order?.customers?.name ?? "";
+
+  let siteUrl = "";
+  try {
+    siteUrl = getBaseUrl();
+  } catch {
+    siteUrl = (process.env.NEXT_PUBLIC_SITE_URL ?? "").replace(/\/$/, "");
+  }
+  const orderLink = siteUrl ? `${siteUrl}/admin/orders/${ret.order_id}` : "";
+
+  const lines = (items ?? []).map((i) => ({
+    text: `${i.quantity} x ${i.product_name}  (${cedis(i.refund_amount)})`,
+    shelf: i.restocked ? "Back on the shelf" : "Not put back (damaged / not resellable)",
+  }));
+
+  const text = [
+    `RETURN ${ret.return_number}: ${refund} refunded (${method})`,
+    "",
+    `Sale: #${order?.order_number ?? ""} (${saleType}${order ? `, ${when(order.created_at)}` : ""})`,
+    customerName ? `Customer: ${customerName}${order?.customers?.phone ? `, ${order.customers.phone}` : ""}` : "",
+    `Reason: ${ret.reason}`,
+    ret.notes ? `Notes: ${ret.notes}` : "",
+    `Recorded by: ${staffName} on ${when(ret.created_at)}`,
+    "",
+    "Items returned:",
+    ...lines.map((l) => `${l.text} - ${l.shelf}`),
+    "",
+    `Total refunded: ${refund} (${method})`,
+    orderLink ? `\nOpen the sale: ${orderLink}` : "",
+  ]
+    .filter((line, idx, arr) => line !== "" || arr[idx - 1] !== "")
+    .join("\n");
+
+  const row = (label: string, value: string) =>
+    `<tr><td style="padding:3px 12px 3px 0;color:#8a7a72;vertical-align:top">${label}</td><td>${value}</td></tr>`;
+
+  const html = `<div style="font-family:Arial,Helvetica,sans-serif;max-width:520px;margin:auto;color:#2b2320">
+  <p style="font-size:12px;letter-spacing:.12em;color:#8a7a72;margin:0">RETURN RECORDED</p>
+  <h2 style="margin:4px 0 2px">${escapeHtml(ret.return_number)} &middot; ${escapeHtml(refund)} refunded</h2>
+  <p style="margin:0 0 16px;color:#8a7a72">Refunded by ${escapeHtml(method)}</p>
+  <table style="border-collapse:collapse;font-size:14px">
+    ${row("Sale", `#${escapeHtml(order?.order_number ?? "")} (${escapeHtml(saleType)}${order ? `, ${escapeHtml(when(order.created_at))}` : ""})`)}
+    ${customerName ? row("Customer", escapeHtml(customerName) + (order?.customers?.phone ? `, ${escapeHtml(order.customers.phone)}` : "")) : ""}
+    ${row("Reason", escapeHtml(ret.reason))}
+    ${ret.notes ? row("Notes", escapeHtml(ret.notes)) : ""}
+    ${row("Recorded by", `${escapeHtml(staffName)}, ${escapeHtml(when(ret.created_at))}`)}
+  </table>
+  <p style="margin:18px 0 6px;font-weight:bold">Items returned</p>
+  <ul style="padding-left:18px;margin:0;font-size:14px">${lines
+    .map((l) => `<li>${escapeHtml(l.text)}<br><span style="color:#8a7a72;font-size:12px">${escapeHtml(l.shelf)}</span></li>`)
+    .join("")}</ul>
+  <p style="margin:16px 0 0;font-size:15px"><strong>Total refunded: ${escapeHtml(refund)}</strong> (${escapeHtml(method)})</p>
+  ${orderLink ? `<p style="margin:22px 0 0"><a href="${escapeHtml(orderLink)}" style="background:#b08d86;color:#fff;padding:10px 18px;border-radius:999px;text-decoration:none;font-size:14px">Open the sale</a></p>` : ""}
+</div>`;
+
+  const response = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+    body: JSON.stringify({
+      from: process.env.RESEND_FROM_EMAIL || "Becca Nena <onboarding@resend.dev>",
+      to: recipients,
+      subject: `Return ${ret.return_number}: ${refund} refunded on #${order?.order_number ?? ""} (${method})`,
+      text,
+      html,
+    }),
+  });
+  if (!response.ok) {
+    const body = await response.text().catch(() => "");
+    throw new Error(`Resend responded ${response.status}: ${body}`);
+  }
+}
