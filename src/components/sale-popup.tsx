@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { openAfterFirstInteraction } from "@/lib/open-after-first-interaction";
 import Link from "next/link";
 import { X } from "lucide-react";
 
@@ -44,12 +45,17 @@ export function SalePopup({ id, name, percent, datesLabel, imageUrl, phase, targ
   useEffect(() => {
     try {
       if (window.sessionStorage.getItem(seenKey)) return;
-      window.sessionStorage.setItem(seenKey, "1");
     } catch {
       // Storage blocked: still show it, just can't remember it.
     }
-    const t = window.setTimeout(() => setOpen(true), 700);
-    return () => window.clearTimeout(t);
+    return openAfterFirstInteraction(() => {
+      try {
+        window.sessionStorage.setItem(seenKey, "1");
+      } catch {
+        // As above.
+      }
+      setOpen(true);
+    });
   }, [seenKey]);
 
   // Tick every second while the popup is open.

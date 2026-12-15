@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { openAfterFirstInteraction } from "@/lib/open-after-first-interaction";
 import Link from "next/link";
 import { X } from "lucide-react";
 
@@ -16,18 +17,23 @@ export function PromoPopup({ promo }: { promo: PopupPromo }) {
   const [open, setOpen] = useState(false);
   const seenKey = `becca-nena-promo-seen-${promo.id}`;
 
-  // Opens shortly after the site loads, once per visit (a new browser
+  // Opens once the visitor first scrolls or taps, once per visit (a new browser
   // session shows it again; moving between pages doesn't re-trigger it).
   // Keyed on the promotion id, so a brand-new promotion always shows.
   useEffect(() => {
     try {
       if (window.sessionStorage.getItem(seenKey)) return;
-      window.sessionStorage.setItem(seenKey, "1");
     } catch {
       // Storage blocked: still show it, just can't remember it.
     }
-    const t = window.setTimeout(() => setOpen(true), 700);
-    return () => window.clearTimeout(t);
+    return openAfterFirstInteraction(() => {
+      try {
+        window.sessionStorage.setItem(seenKey, "1");
+      } catch {
+        // As above.
+      }
+      setOpen(true);
+    });
   }, [seenKey]);
 
   const close = useCallback(() => setOpen(false), []);
